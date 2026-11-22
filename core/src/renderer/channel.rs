@@ -35,6 +35,7 @@ pub fn release_frames() {
     HOLDING.set(false);
     ANY_HELD.store(false, Ordering::Relaxed);
     for (channel, buffer) in HELD.take() {
+        crate::judder_log::log("gframe", buffer.seq as i64, 0, 0);
         *channel.lock().unwrap() = Some(buffer);
     }
 }
@@ -72,18 +73,24 @@ impl ChannelRenderer {
     /// False while the last frame has not been picked up yet, so that
     /// rendering a new one can be skipped
     pub fn frame_wanted(&self) -> bool {
-        self.channel.lock().unwrap().is_none()
-            && HELD.with_borrow(|held| !held.iter().any(|(c, _)| Arc::ptr_eq(c, &self.channel)))
+        let wanted = self.channel.lock().unwrap().is_none()
+            && HELD.with_borrow(|held| !held.iter().any(|(c, _)| Arc::ptr_eq(c, &self.channel)));
+        if !wanted {
+            crate::judder_log::log("gskip", 0, 0, 0);
+        }
+        wanted
     }
 
     /// Renders changes to screen
     pub fn update(&mut self) -> Result<()> {
         let new_buffer = self.displaybuffer.new_from_this();
-        let buffer = std::mem::replace(&mut self.displaybuffer, new_buffer);
+        let mut buffer = std::mem::replace(&mut self.displaybuffer, new_buffer);
+        buffer.seq = crate::judder_log::frame_rendered();
         if HOLDING.get() {
             HELD.with_borrow_mut(|held| held.push((self.channel.clone(), buffer)));
             ANY_HELD.store(true, Ordering::Relaxed);
         } else {
+            crate::judder_log::log("gframe", buffer.seq as i64, 0, 0);
             *self.channel.lock().unwrap() = Some(buffer);
         }
         Ok(())

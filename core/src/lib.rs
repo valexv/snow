@@ -4,6 +4,7 @@ pub mod cpu_m68k;
 pub mod debuggable;
 pub mod devices;
 pub mod emulator;
+pub mod judder_log;
 pub mod keymap;
 pub mod mac;
 #[cfg(feature = "ethernet")]

@@ -502,6 +502,7 @@ impl EmulatorState {
         match self.mouse_mode {
             MouseMode::Absolute => {
                 if let Some((display, abs_p)) = abs_p {
+                    snow_core::judder_log::log("in", abs_p.x as i64, abs_p.y as i64, 0);
                     sender
                         .send(EmulatorCommand::MouseUpdateAbsolute {
                             x: abs_p.x as u16,
