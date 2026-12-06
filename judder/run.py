@@ -151,6 +151,10 @@ def main():
         help="an environment variable for the run (repeatable), as SNOW_WIN_VSYNC=1",
     )
     p.add_argument(
+        "--each-env", metavar="NAME=V1,V2,...",
+        help="run once with each value of this variable, as SNOW_WIN_PRESENT=vsync,finish",
+    )
+    p.add_argument(
         "--ab-env", metavar="NAME=VALUE",
         help="run twice, without and with this variable, instead of frame choice off and on",
     )
@@ -169,7 +173,10 @@ def main():
     out_dir = ROOT / "judder" / "logs"
     out_dir.mkdir(exist_ok=True)
 
-    if args.ab_env:
+    if args.each_env:
+        name, _, values = args.each_env.partition("=")
+        variants = [(args.choice_off, f"{name}={v}", f"{name}={v}") for v in values.split(",")]
+    elif args.ab_env:
         # (frame choice off, extra variable, name)
         variants = [(args.choice_off, None, "without " + args.ab_env),
                     (args.choice_off, args.ab_env, "with " + args.ab_env)]

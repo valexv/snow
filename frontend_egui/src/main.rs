@@ -54,6 +54,12 @@ mod frame_pacer {
     pub const fn last_refresh() -> Option<(std::time::Instant, std::time::Duration)> {
         None
     }
+
+    pub const fn vsync(_paced: bool) -> bool {
+        true
+    }
+
+    pub const fn after_redraw() {}
 }
 mod helpers;
 mod joystick;
@@ -195,7 +201,7 @@ fn main() -> eframe::Result {
             .with_icon(eframe::icon_data::from_png_bytes(SNOW_ICON).expect("Icon is not valid PNG"))
             .with_inner_size([1000.0, 750.0])
             .with_drag_and_drop(true),
-        vsync: frame_pacer.is_none(),
+        vsync: frame_pacer::vsync(frame_pacer.is_some()),
         ..Default::default()
     };
 
@@ -254,6 +260,7 @@ fn main() -> eframe::Result {
                 window_id,
                 winit::event::WindowEvent::RedrawRequested,
             );
+            frame_pacer::after_redraw();
             snow_core::judder_log::log("redraw", start.elapsed().as_micros() as i64, 0, 0);
         }
     }

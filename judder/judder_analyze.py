@@ -89,6 +89,9 @@ def pacing_report(ev):
             f"  estimate from redraws declined {len(ests)} times; last: {n} redraws on the grid, "
             f"mean error {err / 1000:.2f}ms, period {per / 1000:.3f}ms"
         )
+    pends = get("pend")
+    if pends:
+        stats("redraw ended after refresh (Windows)", [a / 1000.0 for _, a, _, _ in pends])
     print(f"  frames never rendered (emulator, no room): {len(skips)}")
     print(f"  frames dropped by the frontend (a newer one was due): {len(drops)}")
     no_new = [t for t, s, *_ in hframes if s < 0]

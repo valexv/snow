@@ -85,9 +85,11 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
-# The display's refreshes, to choose the frame to draw (frame_choice)
+# The display's refreshes, to choose the frame to draw (frame_choice), and how frames
+# are presented (frame_pacer_windows)
 windows-sys = { version = "0.61.2", features = [
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_OpenGL",
     "Win32_System_Performance",
 ] }
 

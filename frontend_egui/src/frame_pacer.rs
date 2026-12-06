@@ -151,3 +151,11 @@ impl Drop for FramePacer {
         }
     }
 }
+
+/// Without the display link, vsync paces the redraws
+pub const fn vsync(paced: bool) -> bool {
+    !paced
+}
+
+/// Nothing to do after a redraw
+pub const fn after_redraw() {}
