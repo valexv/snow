@@ -1727,6 +1727,7 @@ fn judder_automove(cmd: &EmulatorCommandSender) {
         // Within the screen of every Mac, the 512x342 of the compact ones
         let (cx, cy, r) = (256.0_f64, 171.0_f64, 120.0_f64);
         let period = 3.0;
+        let mut reports: u64 = 0;
         loop {
             let a = start.elapsed().as_secs_f64() / period * std::f64::consts::TAU;
             let (x, y) = (r.mul_add(a.cos(), cx), r.mul_add(a.sin(), cy));
@@ -1739,7 +1740,11 @@ fn judder_automove(cmd: &EmulatorCommandSender) {
             if sent.is_err() {
                 return;
             }
-            thread::sleep(std::time::Duration::from_millis(8));
+            // To the next report's time rather than for 8 ms, as a sleep can last longer
+            // (about 10 ms on macOS)
+            reports += 1;
+            let next = start + std::time::Duration::from_millis(8 * reports);
+            thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
         }
     });
 }

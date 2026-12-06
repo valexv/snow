@@ -13,6 +13,7 @@ With --ab, it runs twice, frame choice off and on, into one summary.
 """
 import argparse
 import datetime
+import gzip
 import os
 import platform
 import subprocess
@@ -66,6 +67,8 @@ def run_once(exe, workspace, args, choice_off, log):
         env["SNOW_JUDDER_AUTOMOVE"] = str(args.warmup)
     if args.cutoff_us is not None:
         env["SNOW_FRAME_CUTOFF_US"] = str(args.cutoff_us)
+    if args.source:
+        env["SNOW_FRAME_SOURCE"] = args.source
     env.pop("SNOW_FRAME_CHOICE_OFF", None)
     if choice_off:
         env["SNOW_FRAME_CHOICE_OFF"] = "1"
@@ -84,9 +87,9 @@ def run_once(exe, workspace, args, choice_off, log):
     return report.stdout + report.stderr
 
 
-def push(name, text, label):
-    """Commits the summary to the results branch on origin, through a separate index, so the
-    checkout and its index stay as they are"""
+def push(name, text, label, logs=()):
+    """Commits the summary, and any logs (gzipped), to the results branch on origin, through
+    a separate index, so the checkout and its index stay as they are"""
     path = f"results/{name}"
     for attempt in range(3):
         subprocess.run(["git", "fetch", "-q", "origin", BRANCH], cwd=ROOT, capture_output=True)
@@ -100,6 +103,12 @@ def push(name, text, label):
                 git("read-tree", parent, env=env)
             blob = git("hash-object", "-w", "--stdin", input=text)
             git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+            for log in logs:
+                gz = Path(tmp) / (log.name + ".gz")
+                gz.write_bytes(gzip.compress(log.read_bytes()))
+                blob = git("hash-object", "-w", str(gz))
+                info = f"100644,{blob},results/logs/{gz.name}"
+                git("update-index", "--add", "--cacheinfo", info, env=env)
             tree = git("write-tree", env=env)
         commit = git(
             "commit-tree", tree, *(["-p", parent] if parent else []), "-m", f"Results: {label}"
@@ -129,6 +138,8 @@ def main():
     p.add_argument("--ab", action="store_true", help="run with frame choice off, then on")
     p.add_argument("--notes", default="", help="anything else to record (display, refresh rate)")
     p.add_argument("--no-push", action="store_true", help="keep the summary local")
+    p.add_argument("--push-logs", action="store_true", help="push the logs too, gzipped")
+    p.add_argument("--source", choices=["estimate"], help="SNOW_FRAME_SOURCE: force the estimate")
     args = p.parse_args()
 
     workspace = Path(args.workspace).expanduser().resolve()
@@ -145,6 +156,7 @@ def main():
     out_dir.mkdir(exist_ok=True)
 
     variants = [True, False] if args.ab else [args.choice_off]
+    logs = []
     lines = [
         f"Judder test {now:%Y-%m-%d %H:%M:%S}, {label}",
         f"Commit: {commit} on {git('rev-parse', '--abbrev-ref', 'HEAD')}{dirty}",
@@ -153,12 +165,14 @@ def main():
         f"Run: {args.seconds:g}s after {args.warmup:g}s warm-up, "
         f"{'manual mouse' if args.manual else 'automatic circle at 125 Hz'}",
         f"Cutoff: {args.cutoff_us if args.cutoff_us is not None else 'default'}",
+        f"Refresh source: {args.source or 'default'}",
     ]
     if args.notes:
         lines.append(f"Notes: {args.notes}")
     for choice_off in variants:
         log = out_dir / f"{now:%Y%m%d-%H%M%S}-{label}-{'off' if choice_off else 'on'}.csv"
         report = run_once(exe, workspace, args, choice_off, log)
+        logs.append(log)
         lines += ["", f"===== Frame choice {'OFF' if choice_off else 'ON'} =====", report.rstrip()]
     text = "\n".join(lines) + "\n"
 
@@ -167,7 +181,7 @@ def main():
     print(text)
     print(f"Summary: {out_dir / name}")
     if not args.no_push:
-        push(name, text, label)
+        push(name, text, label, logs if args.push_logs else ())
 
 
 if __name__ == "__main__":
