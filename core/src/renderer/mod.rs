@@ -5,6 +5,7 @@ use crossbeam_channel::{Receiver, Sender};
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// Audio frame buffer
 pub type AudioBuffer = Box<[f32]>;
@@ -110,8 +111,16 @@ pub fn null_audio_sink() -> Box<dyn AudioSink> {
     Box::new(NullAudioSink())
 }
 
-/// Where a frontend picks up the frames of a display: the last finished frame, until it is taken
-pub type FrameReceiver = Arc<Mutex<Option<DisplayBuffer>>>;
+/// Where a frontend picks up the frames of a display.
+///
+/// The finished frames not taken yet, oldest first, at most [`FRAME_QUEUE_LEN`]
+pub type FrameReceiver = Arc<Mutex<std::collections::VecDeque<DisplayBuffer>>>;
+
+/// Frames that wait for the frontend at most.
+///
+/// Two, so that a frame handed over just before the frontend picks one up isn't lost to
+/// the next one, due a moment after: the frontend chooses between them by when they're due.
+pub const FRAME_QUEUE_LEN: usize = 2;
 
 /// Display buffer for a single frame
 /// Always 24-bit color, RRGGBBAA
@@ -121,6 +130,8 @@ pub struct DisplayBuffer {
     frame: Vec<u8>,
     /// Sequence number of the frame, for the judder log
     pub(crate) seq: u64,
+    /// When the frame is due on screen, once handed to the frontend
+    pub(crate) due: Option<Instant>,
 }
 
 impl DisplayBuffer {
@@ -133,6 +144,7 @@ impl DisplayBuffer {
             height,
             frame: Self::allocate_buffer(width, height),
             seq: 0,
+            due: None,
         }
     }
 
@@ -149,12 +161,18 @@ impl DisplayBuffer {
             height: self.height,
             frame: Self::allocate_buffer(self.width, self.height),
             seq: 0,
+            due: None,
         }
     }
 
     /// Sequence number of the frame, for the judder log
     pub fn seq(&self) -> u64 {
         self.seq
+    }
+
+    /// When the frame is due on screen, by the machine's time on the host's clock
+    pub const fn due(&self) -> Option<Instant> {
+        self.due
     }
 
     pub fn width(&self) -> u16 {

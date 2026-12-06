@@ -12,6 +12,7 @@ use egui::mutex::Mutex;
 use serde::{Deserialize, Serialize};
 use snow_core::mac::MacModel;
 use snow_core::renderer::{DisplayBuffer, FrameReceiver};
+use std::collections::VecDeque;
 use std::fmt::Display;
 use std::sync::Arc;
 use strum::EnumIter;
@@ -43,6 +44,8 @@ impl Display for ScalingAlgorithm {
 pub struct FramebufferWidget {
     frame: Option<DisplayBuffer>,
     frame_recv: Option<FrameReceiver>,
+    /// Frames from the emulator not yet due on screen, oldest first
+    pending: VecDeque<DisplayBuffer>,
     viewport_texture: egui::TextureHandle,
     pub scale: f32,
     pub scaling_algorithm: ScalingAlgorithm,
@@ -62,6 +65,7 @@ impl FramebufferWidget {
         Self {
             frame: None,
             frame_recv: None,
+            pending: VecDeque::new(),
             viewport_texture: egui_ctx.load_texture(
                 "viewport",
                 egui::ColorImage::filled([0, 0], egui::Color32::BLACK),
@@ -101,13 +105,32 @@ impl FramebufferWidget {
 
     pub fn connect_receiver(&mut self, recv: FrameReceiver) {
         self.frame_recv = Some(recv);
+        self.pending.clear();
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, fullscreen: bool) -> egui::Response {
-        let new_frame = self
-            .frame_recv
-            .as_ref()
-            .and_then(|r| r.lock().unwrap().take());
+        if let Some(recv) = &self.frame_recv {
+            self.pending.extend(recv.lock().unwrap().drain(..));
+        }
+        // The newest frame that's due by the cutoff. One that isn't waits for a later
+        // redraw.
+        let cutoff = crate::frame_choice::cutoff();
+        let mut new_frame = None;
+        while let Some(frame) = self.pending.front() {
+            if let (Some(cutoff), Some(due)) = (cutoff, frame.due())
+                && due > cutoff
+                // Against a clock gone wrong, never more than a few frames behind
+                && self.pending.len() <= 3
+            {
+                break;
+            }
+            if let Some(dropped) = new_frame.replace(self.pending.pop_front().unwrap()) {
+                snow_core::judder_log::log("hdrop", dropped.seq() as i64, 0, 0);
+            }
+        }
+        if !self.pending.is_empty() {
+            ui.ctx().request_repaint();
+        }
         if self.frame_recv.is_some() {
             let seq = new_frame.as_ref().map_or(-1, |f| f.seq() as i64);
             snow_core::judder_log::log("hframe", seq, 0, 0);

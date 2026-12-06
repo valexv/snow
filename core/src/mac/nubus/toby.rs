@@ -356,7 +356,7 @@ impl DisplayFunction for Toby {
         if self.has_drawn {
             let mut frame = DisplayBuffer::new(0usize, 0usize);
             self.render_to(&mut frame);
-            *frames.lock().unwrap() = Some(frame);
+            *frames.lock().unwrap() = [frame].into();
         }
         frames
     }
@@ -387,7 +387,7 @@ mod tests {
 
     #[test]
     fn new_card_shows_nothing() {
-        assert!(Toby::new(&[]).frames().lock().unwrap().is_none());
+        assert!(Toby::new(&[]).frames().lock().unwrap().is_empty());
     }
 
     #[test]
@@ -396,7 +396,7 @@ mod tests {
         card.render().unwrap();
         let saved = serde_json::to_string(&card).unwrap();
         let card: Toby = serde_json::from_str(&saved).unwrap();
-        let frame = card.frames().lock().unwrap().take().unwrap();
+        let frame = card.frames().lock().unwrap().pop_front().unwrap();
         assert_eq!(
             (usize::from(frame.width()), usize::from(frame.height())),
             (Toby::H_VISIBLE, Toby::V_VISIBLE)

@@ -2019,13 +2019,13 @@ impl Tickable for Emulator {
                         .as_ref()
                         .and_then(|p| p.lock().unwrap().queued_blocks());
                     let frame = crate::renderer::channel::frame_held();
-                    self.pacer.pace(
+                    let due = self.pacer.pace(
                         self.config.native_ticks(),
                         self.config.bus_frequency(),
                         queued,
                         frame,
                     );
-                    crate::renderer::channel::release_frames();
+                    crate::renderer::channel::release_frames(Some(due));
                     // Take the input that came during the batch or the sleep
                     // now, rather than up to 10000 steps later
                     if !self.command_recv.is_empty() {
@@ -2034,7 +2034,7 @@ impl Tickable for Emulator {
                 }
             }
 
-            crate::renderer::channel::release_frames();
+            crate::renderer::channel::release_frames(None);
 
             // Honour any writeback requests raised during this tick batch
             // (e.g. by the SWIM controller turning a drive motor off).

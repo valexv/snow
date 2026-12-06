@@ -69,8 +69,15 @@ impl Pacer {
     /// Takes the time the machine has run, `ticks` of `frequency` Hz, and the
     /// blocks of samples queued to the host, and sleeps while the machine is
     /// ahead of the host's clock. With `exact`, as when a frame is due at
-    /// `ticks`, it sleeps for however little the machine is ahead.
-    pub fn pace(&mut self, ticks: Ticks, frequency: Ticks, queued: Option<usize>, exact: bool) {
+    /// `ticks`, it sleeps for however little the machine is ahead. Returns
+    /// when the machine was due to reach `ticks`.
+    pub fn pace(
+        &mut self,
+        ticks: Ticks,
+        frequency: Ticks,
+        queued: Option<usize>,
+        exact: bool,
+    ) -> Instant {
         let now = Instant::now();
         let due = match self.last {
             Some((last, due)) if ticks >= last => {
@@ -93,6 +100,7 @@ impl Pacer {
         if ahead >= MIN_SLEEP || (exact && !ahead.is_zero()) {
             thread::sleep(ahead);
         }
+        due
     }
 
     /// Takes the blocks queued after `seconds` more of the machine, and

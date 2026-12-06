@@ -18,7 +18,10 @@ mod audio_sdl2;
 mod capped_log;
 mod consts;
 mod dialogs;
+#[cfg(windows)]
+mod dwm_timing;
 mod emulator;
+mod frame_choice;
 #[cfg(target_os = "macos")]
 mod frame_pacer;
 #[cfg(not(target_os = "macos"))]
@@ -31,9 +34,18 @@ mod frame_pacer {
             None
         }
 
+        #[allow(
+            clippy::needless_pass_by_ref_mut,
+            reason = "as the macOS one, which needs it"
+        )]
         pub const fn try_redraw(&mut self, _window_id: winit::window::WindowId) -> bool {
             true
         }
+    }
+
+    /// No display link to tell the refreshes
+    pub const fn last_refresh() -> Option<(std::time::Instant, std::time::Duration)> {
+        None
     }
 }
 mod helpers;
@@ -229,6 +241,7 @@ fn main() -> eframe::Result {
             // Judder log: how long eframe holds the main thread for a redraw
             // (update, paint and buffer swap), in microseconds
             let start = std::time::Instant::now();
+            crate::frame_choice::note_redraw(start);
             self.0.window_event(
                 event_loop,
                 window_id,

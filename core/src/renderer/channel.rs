@@ -1,10 +1,11 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use anyhow::Result;
 
-use super::{DisplayBuffer, FrameReceiver};
+use super::{DisplayBuffer, FRAME_QUEUE_LEN, FrameReceiver};
 
 thread_local! {
     /// Whether the frames rendered on this thread are held until released, rather than
@@ -30,14 +31,27 @@ pub fn hold_frames() {
     HOLDING.set(true);
 }
 
-/// Hands the held frames to the frontend, and stops holding them
-pub fn release_frames() {
+/// Hands the held frames to the frontend, and stops holding them. They're stamped as due
+/// at `due`, or now.
+pub fn release_frames(due: Option<Instant>) {
     HOLDING.set(false);
     ANY_HELD.store(false, Ordering::Relaxed);
-    for (channel, buffer) in HELD.take() {
-        crate::judder_log::log("gframe", buffer.seq as i64, 0, 0);
-        *channel.lock().unwrap() = Some(buffer);
+    for (channel, mut buffer) in HELD.take() {
+        buffer.due = Some(due.unwrap_or_else(Instant::now));
+        hand_over(&channel, buffer);
     }
+}
+
+/// Gives the frontend a frame, past the oldest one waiting if there's no room
+fn hand_over(channel: &FrameReceiver, buffer: DisplayBuffer) {
+    crate::judder_log::log("gframe", buffer.seq as i64, 0, 0);
+    let dropped = {
+        let mut queue = channel.lock().unwrap();
+        queue.push_back(buffer);
+        (queue.len() > FRAME_QUEUE_LEN).then(|| queue.pop_front())
+    };
+    // Freed after the lock is let go
+    drop(dropped);
 }
 
 /// Whether a frame is held on this thread
@@ -70,11 +84,15 @@ impl ChannelRenderer {
         &mut self.displaybuffer
     }
 
-    /// False while the last frame has not been picked up yet, so that
+    /// False while the frontend has as many frames waiting as it takes, so that
     /// rendering a new one can be skipped
     pub fn frame_wanted(&self) -> bool {
-        let wanted = self.channel.lock().unwrap().is_none()
-            && HELD.with_borrow(|held| !held.iter().any(|(c, _)| Arc::ptr_eq(c, &self.channel)));
+        let held = HELD.with_borrow(|held| {
+            held.iter()
+                .filter(|(c, _)| Arc::ptr_eq(c, &self.channel))
+                .count()
+        });
+        let wanted = self.channel.lock().unwrap().len() + held < FRAME_QUEUE_LEN;
         if !wanted {
             crate::judder_log::log("gskip", 0, 0, 0);
         }
@@ -90,8 +108,8 @@ impl ChannelRenderer {
             HELD.with_borrow_mut(|held| held.push((self.channel.clone(), buffer)));
             ANY_HELD.store(true, Ordering::Relaxed);
         } else {
-            crate::judder_log::log("gframe", buffer.seq as i64, 0, 0);
-            *self.channel.lock().unwrap() = Some(buffer);
+            buffer.due = Some(Instant::now());
+            hand_over(&self.channel, buffer);
         }
         Ok(())
     }
@@ -109,17 +127,20 @@ mod tests {
         hold_frames();
         renderer.update().unwrap();
         assert!(frame_held());
-        assert!(frames.lock().unwrap().is_none());
-        // A held frame isn't taken yet, so no new one is wanted
+        assert!(frames.lock().unwrap().is_empty());
+        // One frame held leaves room for another
+        assert!(renderer.frame_wanted());
+        renderer.update().unwrap();
         assert!(!renderer.frame_wanted());
 
-        release_frames();
+        release_frames(None);
         assert!(!frame_held());
-        assert!(frames.lock().unwrap().is_some());
+        assert_eq!(frames.lock().unwrap().len(), 2);
 
-        // Not holding: a frame is handed over as it is made
-        frames.lock().unwrap().take();
+        // Not holding: a frame is handed over as it is made, past the oldest
         renderer.update().unwrap();
-        assert!(frames.lock().unwrap().is_some());
+        let queue = frames.lock().unwrap();
+        assert_eq!(queue.len(), FRAME_QUEUE_LEN);
+        assert!(queue[0].seq() < queue[1].seq());
     }
 }
