@@ -87,6 +87,15 @@ pub struct FramePacer {
 impl FramePacer {
     /// A frame pacer, where the display links it needs are to be had
     pub fn new() -> Option<Self> {
+        // Judder tests: SNOW_MAC_COALESCE_OFF=1 has AppKit deliver every pointer move
+        // rather than merge those that come between two looks at the events
+        if std::env::var_os("SNOW_MAC_COALESCE_OFF").is_some() {
+            objc2_app_kit::NSEvent::setMouseCoalescingEnabled(false);
+            log::info!(
+                "Mouse coalescing: {}",
+                objc2_app_kit::NSEvent::isMouseCoalescingEnabled()
+            );
+        }
         available!(macos = 14.0).then_some(Self {
             link: None,
             last_redraw: 0,

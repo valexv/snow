@@ -126,6 +126,18 @@ def latency_report(ev):
     # Pointer moves from the OS to the frontend sending them (manual runs)
     os_t = [t for t, *_ in get("os")]
     in_t = [t for t, *_ in get("in")]
+    if len(os_t) > 2:
+        # Gaps between the pointer moves the OS gave, in refreshes of the display, while
+        # moving: a 2 is a refresh without one
+        hf = sorted(b[0] - a[0] for a, b in zip(get("hframe"), get("hframe")[1:]))
+        refresh = hf[len(hf) // 2] if hf else 16.67
+        gaps = [round((b - a) / refresh) for a, b in zip(os_t, os_t[1:]) if b - a < 100]
+        if gaps:
+            hist = {}
+            for g in gaps:
+                hist[g] = hist.get(g, 0) + 1
+            print("  OS pointer moves, gap in refreshes: " + ", ".join(
+                f"{g}: {100 * n / len(gaps):.1f}%" for g, n in sorted(hist.items())))
     if os_t and in_t:
         waits = []
         for t in os_t:
