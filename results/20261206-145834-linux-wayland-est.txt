@@ -1,0 +1,41 @@
+Judder test 2026-12-06 14:58:34, linux-wayland-est
+Commit: 19082259 on frame-choice-test
+OS: Linux-7.2.7-valve2-2-neptune-72-g31504582a073-x86_64-with-glibc2.39
+Machine: x86_64
+Session: wayland
+Desktop: KDE
+Workspace: mac.rom
+Run: 45s after 20s warm-up, automatic circle at 125 Hz
+Cutoff: default
+Refresh source: default
+Notes: Steam Deck, Wayland
+
+===== Frame choice ON =====
+Log: /home/deck/snow/judder/logs/20261206-145834-linux-wayland-est-on.csv (from 20s)
+
+Frame pacing:
+  machine frames: 60.150 Hz
+  host redraws: 59.972 Hz
+  refresh times from: estimate from redraws
+  redraw start after refresh: n=2703 mean=0.37ms sd=0.08 p1=0.05 p50=0.37 p99=0.51 max=1.45
+  frames never rendered (emulator, no room): 0
+  frames dropped by the frontend (a newer one was due): 8
+  redraws without a new frame: 0
+  slips: 8 groups, events per group: median 1, max 1; groups of 1-2: 8
+  time between groups: median 5.7s
+
+Timing (real time between events):
+  host pointer input: n=5628 mean=8.00ms sd=0.00 p1=8.00 p50=8.00 p99=8.01 max=8.07
+  applied to guest: n=5628 mean=8.00ms sd=0.96 p1=5.93 p50=8.16 p99=9.62 max=9.84
+  guest frames (rendered+skipped): n=2711 mean=16.63ms sd=0.04 p1=16.54 p50=16.63 p99=16.72 max=16.99
+  host frames: n=2702 mean=16.67ms sd=0.12 p1=16.31 p50=16.67 p99=17.04 max=17.75
+  guest frames skipped (frontend had not taken previous): 0 of 2712
+  host frames with a new guest frame: 2703 of 2703
+  host refreshes each guest frame was shown for (refresh 16.67ms):
+      1:   2702 (100.0%)
+
+Host frames while the cursor moves steadily: 2699
+  uneven (stall <0.5x or jump >1.6x the local median step): 38 (1.4%)
+       27  jump   guest cursor: several positions reached the guest that frame
+        6  stall  guest cursor: other
+        5  stall  guest cursor: several positions reached the guest that frame
