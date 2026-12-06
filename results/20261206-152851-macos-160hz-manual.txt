@@ -1,0 +1,57 @@
+Judder test 2026-12-06 15:28:51, macos-160hz-manual
+Commit: c017e4b8 on frame-choice-test
+OS: macOS-27.2.1-arm64-arm-64bit-Mach-O
+Machine: arm64
+Workspace: 1986-03 - 4D1F8172 - MacPlus v3.ROM
+Run: 45s after 20s warm-up, manual mouse
+Cutoff: default
+Refresh source: default
+Environment: default
+Notes: 60 Hz, trackpad
+
+===== Frame choice ON =====
+Log: /Users/alex/Documents/Code/snow/judder/logs/20261206-152851-macos-160hz-manual-1.csv (from 20s)
+
+Frame pacing:
+  machine frames: 60.147 Hz
+  host redraws: 60.000 Hz
+  refresh times from: display link
+  frame picked up after refresh: n=2719 mean=0.70ms sd=0.11 p1=0.52 p50=0.69 p99=0.94 max=3.80
+  frames never rendered (emulator, no room): 0
+  frames dropped by the frontend (a newer one was due): 6
+  redraws without a new frame: 0
+  slips: 6 groups, events per group: median 1, max 1; groups of 1-2: 6
+  time between groups: median 6.8s
+
+Input latency:
+  main thread in redraws: 24% of the time; an input waits 0.52ms on average for the redraw to end
+  OS pointer move -> sent to the emulator: n=2105 mean=0.09ms sd=0.02 p1=0.04 p50=0.09 p99=0.14 max=0.19
+  sent -> taken by the emulator: n=62 mean=1.14ms sd=0.76 p1=0.06 p50=1.09 p99=2.63 max=2.63
+  taken -> in a rendered frame: n=62 mean=0.14ms sd=0.40 p1=0.03 p50=0.09 p99=3.23 max=3.23
+  rendered -> handed to the frontend: n=62 mean=0.15ms sd=0.35 p1=0.00 p50=0.01 p99=1.71 max=1.71
+  handed over -> drawn: n=62 mean=15.31ms sd=0.95 p1=11.35 p50=15.45 p99=16.63 max=16.63
+  sent -> drawn (total): n=62 mean=16.73ms sd=0.08 p1=16.61 p50=16.73 p99=17.00 max=17.00
+  positions taken per machine frame: 0: 23.7%, 2: 75.5%, 4: 0.8%
+  frames with 2+ positions more or fewer than the last: 1231, in 11 groups
+
+Timing (real time between events):
+  host pointer input: n=4209 mean=10.76ms sd=13.23 p1=0.00 p50=0.02 p99=33.38 max=383.44
+  applied to guest: n=4209 mean=10.76ms sd=13.23 p1=0.00 p50=2.66 p99=34.52 max=382.41
+  guest frames (rendered+skipped): n=2727 mean=16.63ms sd=0.21 p1=16.23 p50=16.63 p99=16.98 max=21.31
+  host frames: n=2718 mean=16.67ms sd=0.13 p1=16.46 p50=16.67 p99=16.88 max=19.86
+  guest frames skipped (frontend had not taken previous): 0 of 2728
+  host frames with a new guest frame: 2719 of 2719
+
+Pointing device (raw input): 2105 reports
+  rate while moving: about 47 Hz
+  reports per pointer move, and its step to the neighbouring steps:
+      1:   2099 moves, step x0.97 (median)
+  host refreshes each guest frame was shown for (refresh 16.67ms):
+      1:   2718 (100.0%)
+
+Host frames while the cursor moves steadily: 2693
+  uneven (stall <0.5x or jump >1.6x the local median step): 1007 (37.4%)
+      519  stall  guest cursor: no new position reached the guest that frame
+      337  jump   guest cursor: several positions reached the guest that frame
+      134  stall  guest cursor: several positions reached the guest that frame
+       17  jump   guest cursor: no new position reached the guest that frame
