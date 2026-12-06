@@ -1,0 +1,73 @@
+Judder test 2026-12-06 14:42:22, macos
+Commit: 92083476 on frame-choice-test
+OS: macOS-27.2.1-arm64-arm-64bit-Mach-O
+Machine: arm64
+Workspace: 1986-03 - 4D1F8172 - MacPlus v3.ROM
+Run: 45s after 20s warm-up, automatic circle at 125 Hz
+Cutoff: default
+Notes: macos, 60hz display
+
+===== Frame choice OFF =====
+Log: /Users/alex/Documents/Code/snow/judder/logs/20261206-144222-macos-off.csv (from 20s)
+
+Frame pacing:
+  machine frames: 60.150 Hz
+  host redraws: 60.000 Hz
+  refresh times from: none (frames drawn as they come)
+  frames never rendered (emulator, no room): 0
+  frames dropped by the frontend (a newer one was due): 10
+  redraws without a new frame: 4
+  slips: 6 groups, events per group: median 3, max 3; groups of 1-2: 2
+  time between groups: median 6.8s
+
+Timing (real time between events):
+  host pointer input: n=4604 mean=9.81ms sd=0.49 p1=8.12 p50=10.02 p99=10.04 max=11.12
+  applied to guest: n=4604 mean=9.81ms sd=1.30 p1=7.03 p50=9.59 p99=12.03 max=13.85
+  guest frames (rendered+skipped): n=2727 mean=16.63ms sd=0.13 p1=16.25 p50=16.63 p99=17.03 max=17.53
+  host frames: n=2719 mean=16.67ms sd=0.05 p1=16.57 p50=16.67 p99=16.78 max=17.61
+  guest frames skipped (frontend had not taken previous): 0 of 2728
+  host frames with a new guest frame: 2716 of 2720
+  host refreshes each guest frame was shown for (refresh 16.67ms):
+      1:   2711 (99.9%)
+      2:      4 (0.1%)
+
+Host frames while the cursor moves steadily: 2709
+  uneven (stall <0.5x or jump >1.6x the local median step): 353 (13.0%)
+      263  stall  guest cursor: other
+       82  stall  guest cursor: several positions reached the guest that frame
+        4  stall  no new guest frame for this host refresh
+        2  jump   guest cursor: several positions reached the guest that frame
+        1  stall  guest cursor: no new position reached the guest that frame
+        1  jump   guest cursor: other
+
+===== Frame choice ON =====
+Log: /Users/alex/Documents/Code/snow/judder/logs/20261206-144222-macos-on.csv (from 20s)
+
+Frame pacing:
+  machine frames: 60.150 Hz
+  host redraws: 60.000 Hz
+  refresh times from: display link
+  redraw start after refresh: n=2718 mean=0.59ms sd=0.06 p1=0.49 p50=0.58 p99=0.75 max=1.08
+  frames never rendered (emulator, no room): 0
+  frames dropped by the frontend (a newer one was due): 6
+  redraws without a new frame: 0
+  slips: 6 groups, events per group: median 1, max 1; groups of 1-2: 6
+  time between groups: median 6.8s
+
+Timing (real time between events):
+  host pointer input: n=4604 mean=9.80ms sd=0.49 p1=8.12 p50=10.02 p99=10.04 max=11.15
+  applied to guest: n=4604 mean=9.80ms sd=1.27 p1=7.04 p50=9.59 p99=12.03 max=12.27
+  guest frames (rendered+skipped): n=2725 mean=16.63ms sd=0.13 p1=16.24 p50=16.63 p99=17.05 max=17.15
+  host frames: n=2717 mean=16.67ms sd=0.04 p1=16.57 p50=16.67 p99=16.77 max=17.24
+  guest frames skipped (frontend had not taken previous): 0 of 2726
+  host frames with a new guest frame: 2718 of 2718
+  host refreshes each guest frame was shown for (refresh 16.67ms):
+      1:   2717 (100.0%)
+
+Host frames while the cursor moves steadily: 2708
+  uneven (stall <0.5x or jump >1.6x the local median step): 394 (14.5%)
+      292  stall  guest cursor: other
+       98  stall  guest cursor: several positions reached the guest that frame
+        2  jump   guest cursor: several positions reached the guest that frame
+        1  stall  guest cursor: no new position reached the guest that frame
+        1  jump   guest cursor: other
