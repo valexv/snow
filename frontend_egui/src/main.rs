@@ -24,7 +24,10 @@ mod emulator;
 mod frame_choice;
 #[cfg(target_os = "macos")]
 mod frame_pacer;
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+#[path = "frame_pacer_windows.rs"]
+mod frame_pacer;
+#[cfg(not(any(target_os = "macos", windows)))]
 mod frame_pacer {
     /// Elsewhere, vsync paces the redraws
     pub struct FramePacer;
@@ -40,6 +43,10 @@ mod frame_pacer {
         )]
         pub const fn try_redraw(&mut self, _window_id: winit::window::WindowId) -> bool {
             true
+        }
+
+        pub const fn next_wake(&self) -> Option<std::time::Instant> {
+            None
         }
     }
 
@@ -180,7 +187,7 @@ fn main() -> eframe::Result {
     let egui_ctx_cell: Rc<OnceCell<egui::Context>> = Rc::new(OnceCell::new());
 
     // On macOS, a display link paces the redraws instead of vsync, which would
-    // hold up input. See frame_pacer.
+    // hold up input, and on Windows the compositor's timing. See frame_pacer.
     let frame_pacer = frame_pacer::FramePacer::new();
 
     let options = eframe::NativeOptions {
@@ -373,10 +380,16 @@ fn main() -> eframe::Result {
             self.0.about_to_wait(event_loop);
 
             // Wait for the refresh rather than poll, if a redraw waits for it: the
-            // display link wakes the event loop
-            if self.4.is_some() && event_loop.control_flow() == winit::event_loop::ControlFlow::Poll
-            {
-                event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
+            // display link wakes the event loop on macOS, a timer on Windows
+            if self.4.is_some() {
+                use winit::event_loop::ControlFlow;
+                let wake = self.3.as_ref().and_then(|pacer| pacer.next_wake());
+                match (event_loop.control_flow(), wake) {
+                    (ControlFlow::WaitUntil(t), Some(wake)) if t <= wake => (),
+                    (_, Some(wake)) => event_loop.set_control_flow(ControlFlow::WaitUntil(wake)),
+                    (ControlFlow::Poll, None) => event_loop.set_control_flow(ControlFlow::Wait),
+                    _ => (),
+                }
             }
         }
 

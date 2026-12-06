@@ -79,7 +79,7 @@ def pacing_report(ev):
         names = {1: "display link", 2: "compositor (DWM)", 3: "estimate from redraws"}
         srcs = sorted({c for *_, c in vbls})
         print("  refresh times from: " + ", ".join(names.get(c, str(c)) for c in srcs))
-        stats("redraw start after refresh", [a / 1000.0 for _, a, _, _ in vbls])
+        stats("frame picked up after refresh", [a / 1000.0 for _, a, _, _ in vbls])
     else:
         print("  refresh times from: none (frames drawn as they come)")
     ests = get("est")
@@ -106,6 +106,82 @@ def pacing_report(ev):
             print(f"  time between groups: median {gaps[len(gaps) // 2]:.1f}s")
 
 
+def latency_report(ev):
+    """How long a pointer position takes to reach the screen, as far as the log tells:
+    to the redraw that draws the first frame with the cursor there. Presenting that redraw
+    takes a refresh or more on top, which the log can't see."""
+    get = lambda k: ev.get(k, [])
+    redraws = get("redraw")
+    print("\nInput latency:")
+    if len(redraws) > 1:
+        span = redraws[-1][0] - redraws[0][0]
+        durs = [a / 1000.0 for _, a, _, _ in redraws]
+        busy = sum(durs)
+        # An input that comes while a redraw holds the main thread waits for its end
+        wait = sum(d * d / 2 for d in durs) / span if span > 0 else 0
+        print(
+            f"  main thread in redraws: {100 * busy / span:.0f}% of the time; "
+            f"an input waits {wait:.2f}ms on average for the redraw to end"
+        )
+    # Pointer moves from the OS to the frontend sending them (manual runs)
+    os_t = [t for t, *_ in get("os")]
+    in_t = [t for t, *_ in get("in")]
+    if os_t and in_t:
+        waits = []
+        for t in os_t:
+            i = bisect_left(in_t, t)
+            if i < len(in_t) and in_t[i] - t < 100:
+                waits.append(in_t[i] - t)
+        stats("OS pointer move -> sent to the emulator", waits)
+    # A sent position, through the emulator, to the frontend drawing it
+    applies = get("apply")
+    apply_t = [t for t, *_ in applies]
+    fc = get("fcursor")
+    gframe_t = {s: t for t, s, *_ in get("gframe")}
+    render_t = {s: t for t, s, *_ in get("grender")}
+    hframes = [(t, s) for t, s, *_ in get("hframe") if s >= 0]
+    h_t = [t for t, _ in hframes]
+    stages = {"sent -> taken by the emulator": [], "taken -> in a rendered frame": [],
+              "rendered -> handed to the frontend": [], "handed over -> drawn": [],
+              "sent -> drawn (total)": []}
+    for t0, _, _, _ in get("in")[::8]:
+        i = bisect_left(apply_t, t0)
+        if i >= len(applies) or applies[i][0] - t0 > 100:
+            continue
+        t1, x, y, _ = applies[i]
+        # The first frame rendered after it with the cursor there
+        seq = next((s for t, s, cx, cy in fc if t >= t1 and (cx, cy) == (x, y) and t - t1 < 200), None)
+        if seq is None or seq not in render_t or seq not in gframe_t:
+            continue
+        t2, t3 = render_t[seq], gframe_t[seq]
+        k = bisect_left(h_t, t3)
+        while k < len(hframes) and hframes[k][1] < seq:
+            k += 1
+        if k >= len(hframes):
+            continue
+        t4 = hframes[k][0]
+        for name, v in zip(stages, [t1 - t0, t2 - t1, t3 - t2, t4 - t3, t4 - t0]):
+            stages[name].append(v)
+    for name, vs in stages.items():
+        stats(name, vs)
+
+    # Positions the emulator took per machine frame: steady 2 (125 Hz into 60 Hz) is
+    # smooth; runs of 0 and 2 or 1 and 3 are the input arriving at the frame boundary
+    renders = [t for t, *_ in get("grender")]
+    if len(renders) > 2 and apply_t:
+        counts = [bisect_left(apply_t, b) - bisect_left(apply_t, a) for a, b in zip(renders, renders[1:])]
+        hist = {}
+        for c in counts:
+            hist[c] = hist.get(c, 0) + 1
+        total = len(counts)
+        print("  positions taken per machine frame: " + ", ".join(
+            f"{c}: {100 * n / total:.1f}%" for c, n in sorted(hist.items())))
+        # Frames whose count differs from the previous one by 2 or more: uneven steps
+        flips = [renders[i + 1] for i in range(1, len(counts)) if abs(counts[i] - counts[i - 1]) >= 2]
+        g = groups(flips, 300)
+        print(f"  frames with 2+ positions more or fewer than the last: {len(flips)}, in {len(g)} groups")
+
+
 def main(path, start_s=0.0):
     ev = {}
     with open(path) as f:
@@ -126,6 +202,7 @@ def main(path, start_s=0.0):
 
     print(f"Log: {path}" + (f" (from {start_s:g}s)" if start_s else ""))
     pacing_report(ev)
+    latency_report(ev)
     print("\nTiming (real time between events):")
     stats("host pointer input", [b[0] - a[0] for a, b in zip(inputs, inputs[1:])])
     stats("applied to guest", [b[0] - a[0] for a, b in zip(applies, applies[1:])])

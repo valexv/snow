@@ -93,7 +93,7 @@ fn refresh_now(now: Instant) -> Option<(Instant, Source)> {
 }
 
 /// The last refresh at or before `now`, of those `period` apart from `refresh`
-fn last_at_or_before(refresh: Instant, period: Duration, now: Instant) -> Option<Instant> {
+pub fn last_at_or_before(refresh: Instant, period: Duration, now: Instant) -> Option<Instant> {
     if period.is_zero() {
         return None;
     }

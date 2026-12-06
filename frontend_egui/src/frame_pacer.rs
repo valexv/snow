@@ -113,6 +113,11 @@ impl FramePacer {
         self.link = Some(link);
     }
 
+    /// The display link wakes the event loop for a held redraw
+    pub const fn next_wake(&self) -> Option<std::time::Instant> {
+        None
+    }
+
     /// Whether a redraw of the window can go ahead now: once per refresh of the
     /// display. If not, it is held back until the next refresh, which wakes the
     /// event loop.

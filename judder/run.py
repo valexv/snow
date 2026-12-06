@@ -59,7 +59,7 @@ def build():
     return exe
 
 
-def run_once(exe, workspace, args, choice_off, log):
+def run_once(exe, workspace, args, choice_off, log, extra=None):
     env = dict(os.environ)
     env["SNOW_JUDDER_LOG"] = str(log)
     env["SNOW_JUDDER_SECONDS"] = str(args.warmup + args.seconds)
@@ -69,9 +69,15 @@ def run_once(exe, workspace, args, choice_off, log):
         env["SNOW_FRAME_CUTOFF_US"] = str(args.cutoff_us)
     if args.source:
         env["SNOW_FRAME_SOURCE"] = args.source
+    for item in args.env:
+        name, _, value = item.partition("=")
+        env[name] = value
     env.pop("SNOW_FRAME_CHOICE_OFF", None)
     if choice_off:
         env["SNOW_FRAME_CHOICE_OFF"] = "1"
+    if extra:
+        name, _, value = extra.partition("=")
+        env[name] = value
     what = "move the mouse steadily over the screen" if args.manual else "hands off"
     print(
         f"Running {args.warmup + args.seconds:g}s (frame choice {'off' if choice_off else 'on'}): "
@@ -140,6 +146,14 @@ def main():
     p.add_argument("--no-push", action="store_true", help="keep the summary local")
     p.add_argument("--push-logs", action="store_true", help="push the logs too, gzipped")
     p.add_argument("--source", choices=["estimate"], help="SNOW_FRAME_SOURCE: force the estimate")
+    p.add_argument(
+        "--env", action="append", default=[], metavar="NAME=VALUE",
+        help="an environment variable for the run (repeatable), as SNOW_WIN_VSYNC=1",
+    )
+    p.add_argument(
+        "--ab-env", metavar="NAME=VALUE",
+        help="run twice, without and with this variable, instead of frame choice off and on",
+    )
     args = p.parse_args()
 
     workspace = Path(args.workspace).expanduser().resolve()
@@ -155,7 +169,14 @@ def main():
     out_dir = ROOT / "judder" / "logs"
     out_dir.mkdir(exist_ok=True)
 
-    variants = [True, False] if args.ab else [args.choice_off]
+    if args.ab_env:
+        # (frame choice off, extra variable, name)
+        variants = [(args.choice_off, None, "without " + args.ab_env),
+                    (args.choice_off, args.ab_env, "with " + args.ab_env)]
+    elif args.ab:
+        variants = [(True, None, "Frame choice OFF"), (False, None, "Frame choice ON")]
+    else:
+        variants = [(args.choice_off, None, f"Frame choice {'OFF' if args.choice_off else 'ON'}")]
     logs = []
     lines = [
         f"Judder test {now:%Y-%m-%d %H:%M:%S}, {label}",
@@ -166,14 +187,15 @@ def main():
         f"{'manual mouse' if args.manual else 'automatic circle at 125 Hz'}",
         f"Cutoff: {args.cutoff_us if args.cutoff_us is not None else 'default'}",
         f"Refresh source: {args.source or 'default'}",
+        f"Environment: {' '.join(args.env) or 'default'}",
     ]
     if args.notes:
         lines.append(f"Notes: {args.notes}")
-    for choice_off in variants:
-        log = out_dir / f"{now:%Y%m%d-%H%M%S}-{label}-{'off' if choice_off else 'on'}.csv"
-        report = run_once(exe, workspace, args, choice_off, log)
+    for n, (choice_off, extra, title) in enumerate(variants):
+        log = out_dir / f"{now:%Y%m%d-%H%M%S}-{label}-{n + 1}.csv"
+        report = run_once(exe, workspace, args, choice_off, log, extra)
         logs.append(log)
-        lines += ["", f"===== Frame choice {'OFF' if choice_off else 'ON'} =====", report.rstrip()]
+        lines += ["", f"===== {title} =====", report.rstrip()]
     text = "\n".join(lines) + "\n"
 
     name = f"{now:%Y%m%d-%H%M%S}-{label}.txt"
