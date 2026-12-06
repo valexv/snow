@@ -440,6 +440,7 @@ impl EmulatorState {
         for (&id, &range) in &self.memory_notifiers {
             cmd.send(EmulatorCommand::MemoryNotifierSet(id, range))?;
         }
+        judder_automove(&cmd);
         self.cmdsender = Some(cmd);
         self.emuthread = Some(emuthread);
 
@@ -1707,4 +1708,38 @@ impl EmulatorState {
             .map(|p| p.lock().unwrap().is_underrun())
             .unwrap_or(false)
     }
+}
+
+/// Judder tests: with SNOW_JUDDER_AUTOMOVE set to a number of seconds, moves the guest's
+/// cursor in a circle after that long, as an absolute mouse reporting at 125 Hz would, so
+/// that runs need no one at the mouse and compare across hosts. Stops with the emulator.
+fn judder_automove(cmd: &EmulatorCommandSender) {
+    let Some(delay) = std::env::var("SNOW_JUDDER_AUTOMOVE")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+    else {
+        return;
+    };
+    let cmd = cmd.clone();
+    thread::spawn(move || {
+        thread::sleep(std::time::Duration::from_secs_f64(delay.max(0.0)));
+        let start = std::time::Instant::now();
+        // Within the screen of every Mac, the 512x342 of the compact ones
+        let (cx, cy, r) = (256.0_f64, 171.0_f64, 120.0_f64);
+        let period = 3.0;
+        loop {
+            let a = start.elapsed().as_secs_f64() / period * std::f64::consts::TAU;
+            let (x, y) = (r.mul_add(a.cos(), cx), r.mul_add(a.sin(), cy));
+            snow_core::judder_log::log("in", x as i64, y as i64, 0);
+            let sent = cmd.send(EmulatorCommand::MouseUpdateAbsolute {
+                x: x as u16,
+                y: y as u16,
+                display: 0,
+            });
+            if sent.is_err() {
+                return;
+            }
+            thread::sleep(std::time::Duration::from_millis(8));
+        }
+    });
 }

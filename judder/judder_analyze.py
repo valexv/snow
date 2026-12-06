@@ -52,12 +52,62 @@ def raw_report(raws, moves):
         print(f"    {n:3d}: {len(rs):6d} moves, step x{st.median(rs):.2f} (median)")
 
 
-def main(path):
+def groups(ts, gap=300.0):
+    """Times grouped into bursts, a new one after `gap` ms without any"""
+    out = []
+    for t in sorted(ts):
+        if out and t - out[-1][-1] <= gap:
+            out[-1].append(t)
+        else:
+            out.append([t])
+    return out
+
+
+def pacing_report(ev):
+    """How evenly the machine's frames reached the screen, and why not"""
+    get = lambda k: ev.get(k, [])
+    renders, skips, drops = get("grender"), get("gskip"), get("hdrop")
+    hframes, vbls = get("hframe"), get("vbl")
+    print("\nFrame pacing:")
+    guest = sorted([t for t, *_ in renders] + [t for t, *_ in skips])
+    if len(guest) > 1:
+        print(f"  machine frames: {1000 * (len(guest) - 1) / (guest[-1] - guest[0]):.3f} Hz")
+    draws = [t for t, *_ in hframes]
+    if len(draws) > 1:
+        print(f"  host redraws: {1000 * (len(draws) - 1) / (draws[-1] - draws[0]):.3f} Hz")
+    if vbls:
+        names = {1: "display link", 2: "compositor (DWM)", 3: "estimate from redraws"}
+        srcs = sorted({c for *_, c in vbls})
+        print("  refresh times from: " + ", ".join(names.get(c, str(c)) for c in srcs))
+        stats("redraw start after refresh", [a / 1000.0 for _, a, _, _ in vbls])
+    else:
+        print("  refresh times from: none (frames drawn as they come)")
+    print(f"  frames never rendered (emulator, no room): {len(skips)}")
+    print(f"  frames dropped by the frontend (a newer one was due): {len(drops)}")
+    no_new = [t for t, s, *_ in hframes if s < 0]
+    print(f"  redraws without a new frame: {len(no_new)}")
+    bursts = groups([t for t, *_ in skips] + [t for t, *_ in drops] + no_new)
+    if bursts:
+        sizes = sorted(len(b) for b in bursts)
+        print(
+            f"  slips: {len(bursts)} groups, events per group: median {sizes[len(sizes) // 2]}, "
+            f"max {sizes[-1]}; groups of 1-2: {sum(1 for n in sizes if n <= 2)}"
+        )
+        starts = [b[0] / 1000 for b in bursts]
+        if len(starts) > 1:
+            gaps = sorted(b - a for a, b in zip(starts, starts[1:]))
+            print(f"  time between groups: median {gaps[len(gaps) // 2]:.1f}s")
+
+
+def main(path, start_s=0.0):
     ev = {}
     with open(path) as f:
         for row in csv.DictReader(f):
+            t = int(row["t_us"]) / 1000.0
+            if t < start_s * 1000:
+                continue
             ev.setdefault(row["event"], []).append(
-                (int(row["t_us"]) / 1000.0, int(row["a"]), int(row["b"]), int(row["c"]))
+                (t, int(row["a"]), int(row["b"]), int(row["c"]))
             )
     get = lambda k: ev.get(k, [])
     inputs, applies = get("in"), get("apply")
@@ -67,7 +117,8 @@ def main(path):
     skip_t = [t for t, *_ in gskips]
     apply_t = [t for t, *_ in applies]
 
-    print(f"Log: {path}")
+    print(f"Log: {path}" + (f" (from {start_s:g}s)" if start_s else ""))
+    pacing_report(ev)
     print("\nTiming (real time between events):")
     stats("host pointer input", [b[0] - a[0] for a, b in zip(inputs, inputs[1:])])
     stats("applied to guest", [b[0] - a[0] for a, b in zip(applies, applies[1:])])
@@ -147,4 +198,5 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    # judder_analyze.py LOG [FROM_SECONDS]
+    main(sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else 0.0)

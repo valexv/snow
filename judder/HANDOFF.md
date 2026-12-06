@@ -77,6 +77,25 @@ $env:SNOW_JUDDER_LOG = "$HOME\snow-judder.csv"; .\target\release\snowemu.exe
 Python from python.org (winget `Python.Python.3.13`), not the Microsoft Store
 alias that stands in for `python` until it's installed.
 
+## Running a test (any host)
+
+```
+python3 judder/run.py <workspace.snoww or Mac Plus ROM> [--label word] [--ab] [--notes "120 Hz ProMotion"]
+```
+
+- What a run does:
+  - Builds the release frontend.
+  - Boots the machine and, after a 20 s warm-up, moves the guest cursor in a circle at 125 Hz on its own (`SNOW_JUDDER_AUTOMOVE`).
+  - Measures 45 s, quits (`SNOW_JUDDER_SECONDS`), then analyzes the log from the end of the warm-up.
+- The summary is committed to the `judder-results` branch on origin as `results/<time>-<host>-<label>.txt` and pushed. The checkout and its index are left alone.
+- Logs and summaries are also kept in `judder/logs/` (ignored).
+- Options:
+  - `--ab`: runs with the frame choice off, then on.
+  - `--cutoff-us N`: moves the cutoff.
+  - `--manual`: you move a real mouse instead of the automatic circle.
+  - `--no-push`: keeps the summary local.
+- To read the results anywhere: `git fetch origin judder-results && git show origin/judder-results:results/<name>`
+
 ## Findings so far (macOS, Mac Plus, 120 Hz ProMotion, Magic Trackpad 2)
 
 - Before the fix, glow's vsync buffer swap blocked the main thread ~98% of the

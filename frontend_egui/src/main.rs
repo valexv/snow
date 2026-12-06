@@ -344,6 +344,21 @@ fn main() -> eframe::Result {
         fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
             snow_core::judder_log::log("idle", 0, 0, 0);
 
+            // Judder tests: quit after SNOW_JUDDER_SECONDS
+            static QUIT_AT: std::sync::OnceLock<Option<std::time::Instant>> =
+                std::sync::OnceLock::new();
+            let quit_at = QUIT_AT.get_or_init(|| {
+                let secs = std::env::var("SNOW_JUDDER_SECONDS")
+                    .ok()?
+                    .parse::<f64>()
+                    .ok()?;
+                Some(std::time::Instant::now() + std::time::Duration::from_secs_f64(secs))
+            });
+            if quit_at.is_some_and(|t| std::time::Instant::now() >= t) {
+                event_loop.exit();
+                return;
+            }
+
             // A redraw held back by the frame pacer, once the display refreshed
             if let Some(window_id) = self.4
                 && self
