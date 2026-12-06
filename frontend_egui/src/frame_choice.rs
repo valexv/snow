@@ -111,6 +111,11 @@ pub fn note_redraw(now: Instant) {
     ESTIMATE.with(|e| e.note(now));
 }
 
+/// Gaps between redraws the period is first taken from, by their median: the first redraws
+/// of a window come at odd times
+const SEED_GAPS: usize = 15;
+/// Redraws off the grid in a row after which the period is taken again
+const MAX_MISSES: u32 = 15;
 /// Redraws seen before the estimate is used
 const ESTIMATE_WARMUP: u32 = 60;
 /// How much of each redraw's error the estimate takes on
@@ -137,6 +142,12 @@ struct Estimate {
     mean_error: Cell<f64>,
     /// Redraws on the grid so far
     count: Cell<u32>,
+    /// The last gaps between redraws of a refresh rate between 24 and 250 Hz, in seconds,
+    /// oldest first, and how many there are
+    gaps: Cell<[f64; SEED_GAPS]>,
+    gap_count: Cell<usize>,
+    /// Redraws off the grid in a row
+    misses: Cell<u32>,
 }
 
 impl Estimate {
@@ -147,7 +158,27 @@ impl Estimate {
             grid: Cell::new(None),
             mean_error: Cell::new(0.0),
             count: Cell::new(0),
+            gaps: Cell::new([0.0; SEED_GAPS]),
+            gap_count: Cell::new(0),
+            misses: Cell::new(0),
         }
+    }
+
+    /// The median of the last gaps, once there are enough
+    fn seed_period(&self) -> Option<f64> {
+        if self.gap_count.get() < SEED_GAPS {
+            return None;
+        }
+        let mut gaps = self.gaps.get();
+        gaps.sort_by(f64::total_cmp);
+        Some(gaps[SEED_GAPS / 2])
+    }
+
+    /// Starts the grid again from the redraw at `now`
+    fn restart(&self, now: Instant) {
+        self.grid.set(Some(now));
+        self.count.set(0);
+        self.mean_error.set(0.0);
     }
 
     fn note(&self, now: Instant) {
@@ -155,13 +186,24 @@ impl Estimate {
             return;
         };
         let gap = now.saturating_duration_since(last).as_secs_f64();
-        let period = self.period.get();
-        if period == 0.0 {
-            // A refresh rate between 24 and 250 Hz
-            if (0.004..0.042).contains(&gap) {
-                self.period.set(gap);
-                self.grid.set(Some(now));
-            }
+        // A refresh rate between 24 and 250 Hz
+        if (0.004..0.042).contains(&gap) {
+            let mut gaps = self.gaps.get();
+            gaps.rotate_left(1);
+            gaps[SEED_GAPS - 1] = gap;
+            self.gaps.set(gaps);
+            self.gap_count
+                .set((self.gap_count.get() + 1).min(SEED_GAPS));
+        }
+        let mut period = self.period.get();
+        if period == 0.0 || self.misses.get() >= MAX_MISSES {
+            let Some(seed) = self.seed_period() else {
+                return;
+            };
+            period = seed;
+            self.period.set(period);
+            self.misses.set(0);
+            self.restart(now);
             return;
         }
         // A gap of about one refresh refines the period; a redraw that missed some
@@ -176,12 +218,13 @@ impl Estimate {
         let nearest = (since / period).round() * period;
         let error = since - nearest;
         if error.abs() > period / 4.0 {
-            // Far off the grid: start again from this redraw
-            self.grid.set(Some(now));
-            self.count.set(0);
-            self.mean_error.set(0.0);
+            // Far off the grid: start again from this redraw, and take the period again if
+            // that keeps happening
+            self.restart(now);
+            self.misses.set(self.misses.get() + 1);
             return;
         }
+        self.misses.set(0);
         self.grid
             .set(Some(add_secs(grid, error.mul_add(PHASE_GAIN, nearest))));
         self.mean_error
@@ -263,6 +306,38 @@ mod tests {
         let want = 600.0 * period + 0.002;
         assert!((signed_secs(nearest, base) - want).abs() < 0.0005);
         assert!((e.period.get() - period).abs() < 0.0001);
+    }
+
+    #[test]
+    fn estimate_survives_odd_first_redraws() {
+        // As on a Steam Deck: the window's first redraws 7 to 15 ms apart
+        let e = Estimate::new();
+        let base = Instant::now();
+        let period = 1.0 / 60.0;
+        let mut t = 0.0;
+        for gap in [0.007, 0.01375, 0.01537, 0.01519, 0.01703, 0.01618] {
+            t += gap;
+            e.note(add_secs(base, t));
+        }
+        for _ in 0..300 {
+            t += period;
+            e.note(add_secs(base, t));
+        }
+        assert!(e.nearest(add_secs(base, t + 0.001)).is_some());
+        assert!((e.period.get() - period).abs() < 0.0001);
+    }
+
+    #[test]
+    fn estimate_follows_a_new_refresh_rate() {
+        let e = Estimate::new();
+        let base = Instant::now();
+        let mut t = 0.0;
+        for i in 0..600 {
+            t += if i < 300 { 1.0 / 60.0 } else { 1.0 / 90.0 };
+            e.note(add_secs(base, t));
+        }
+        assert!(e.nearest(add_secs(base, t + 0.001)).is_some());
+        assert!((e.period.get() - 1.0 / 90.0).abs() < 0.0001);
     }
 
     #[test]
