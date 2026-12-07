@@ -200,6 +200,9 @@ const ADDR_RAWMOUSE_Y: Address = 0x082C;
 const ADDR_RAWMOUSE_X: Address = 0x082E;
 /// CrsrNew
 const ADDR_CRSRNEW: Address = 0x08CE;
+/// Mouse (low memory global): where the cursor is, as Y, X
+const ADDR_MOUSE_Y: Address = 0x0830;
+const ADDR_MOUSE_X: Address = 0x0832;
 
 /// MMU32Bit: true when the guest runs in 32-bit mode (Inside Macintosh V, p. V-592)
 const ADDR_MMU32BIT: Address = 0x0CB2;
@@ -504,6 +507,8 @@ pub struct Emulator {
     screens_time: Instant,
     /// Holds the machine to its real speed in the Accurate speed
     pacer: pacer::Pacer,
+    /// Last frame the cursor position was logged for, in the judder log
+    judder_frame: u64,
 }
 
 type BreakpointHandler = Box<
@@ -661,6 +666,7 @@ impl Emulator {
             screens: vec![],
             screens_time: Instant::now(),
             pacer: pacer::Pacer::default(),
+            judder_frame: 0,
         };
 
         // Every device that isn't on the logic board is made, in the order of the list. A
@@ -782,6 +788,7 @@ impl Emulator {
             screens: vec![],
             screens_time: Instant::now(),
             pacer: pacer::Pacer::default(),
+            judder_frame: 0,
         };
         let displays = emu.take_displays();
         let buses = emu.buses();
@@ -1194,6 +1201,24 @@ impl Emulator {
         self.config
             .cpu_inspect_write_word(ADDR_RAWMOUSE_Y, mouse.rawmouse.1, false);
         self.config.cpu_inspect_write(ADDR_CRSRNEW, 1, false);
+        crate::judder_log::log("apply", x.into(), y.into(), 0);
+    }
+
+    /// Logs where the cursor is for a newly rendered frame, in the judder log
+    fn judder_log_cursor(&mut self) {
+        if !crate::judder_log::enabled() {
+            return;
+        }
+        let seq = crate::judder_log::last_frame();
+        if seq == self.judder_frame {
+            return;
+        }
+        self.judder_frame = seq;
+        let x = self.config.cpu_inspect_read_word(ADDR_MOUSE_X, false);
+        let y = self.config.cpu_inspect_read_word(ADDR_MOUSE_Y, false);
+        if let (Some(x), Some(y)) = (x, y) {
+            crate::judder_log::log("fcursor", seq as i64, x.into(), y.into());
+        }
     }
 
     /// Steps the emulator by one instruction.
@@ -1985,6 +2010,7 @@ impl Tickable for Emulator {
                     Err(e) => self.step_failed(&e),
                 }
                 self.poll_localtalk_bridge();
+                self.judder_log_cursor();
                 if paced {
                     let queued = self
                         .audio_provider

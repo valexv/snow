@@ -124,11 +124,17 @@ impl FramebufferWidget {
             {
                 break;
             }
-            new_frame = self.pending.pop_front();
+            if let Some(dropped) = new_frame.replace(self.pending.pop_front().unwrap()) {
+                snow_core::judder_log::log("hdrop", dropped.seq() as i64, 0, 0);
+            }
         }
         if let Some(due) = self.pending.front().and_then(DisplayBuffer::due) {
             ui.ctx()
                 .request_repaint_after(due.saturating_duration_since(now));
+        }
+        if self.frame_recv.is_some() {
+            let seq = new_frame.as_ref().map_or(-1, |f| f.seq() as i64);
+            snow_core::judder_log::log("hframe", seq, 0, 0);
         }
         if let Some(frame) = new_frame {
             self.display_size = [frame.width(), frame.height()];

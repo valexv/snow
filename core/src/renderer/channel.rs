@@ -74,7 +74,11 @@ impl ChannelRenderer {
     /// False while the frontend has as many frames waiting as it takes, so that
     /// rendering a new one can be skipped
     pub fn frame_wanted(&self) -> bool {
-        self.channel.lock().unwrap().len() < QUEUE_LEN.get()
+        let wanted = self.channel.lock().unwrap().len() < QUEUE_LEN.get();
+        if !wanted {
+            crate::judder_log::log("gskip", 0, 0, 0);
+        }
+        wanted
     }
 
     /// Tells the machine's time, in its native ticks, at which the next frame is rendered,
@@ -88,6 +92,8 @@ impl ChannelRenderer {
         let new_buffer = self.displaybuffer.new_from_this();
         let mut buffer = std::mem::replace(&mut self.displaybuffer, new_buffer);
         buffer.due = Some(due_at(self.at.take()));
+        buffer.seq = crate::judder_log::frame_rendered();
+        crate::judder_log::log("gframe", buffer.seq as i64, 0, 0);
         let dropped = {
             let mut queue = self.channel.lock().unwrap();
             queue.push_back(buffer);

@@ -128,6 +128,8 @@ pub struct DisplayBuffer {
     width: usize,
     height: usize,
     frame: Vec<u8>,
+    /// Sequence number of the frame, for the judder log
+    pub(crate) seq: u64,
     /// When the frame is due on screen, once finished
     pub(crate) due: Option<Instant>,
 }
@@ -141,6 +143,7 @@ impl DisplayBuffer {
             width,
             height,
             frame: Self::allocate_buffer(width, height),
+            seq: 0,
             due: None,
         }
     }
@@ -157,8 +160,14 @@ impl DisplayBuffer {
             width: self.width,
             height: self.height,
             frame: Self::allocate_buffer(self.width, self.height),
+            seq: 0,
             due: None,
         }
+    }
+
+    /// Sequence number of the frame, for the judder log
+    pub fn seq(&self) -> u64 {
+        self.seq
     }
 
     /// When the frame is due on screen, by the machine's time on the host's clock

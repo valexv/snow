@@ -23,33 +23,49 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-/// Where the times of the refreshes come from
+/// Where the times of the refreshes come from, as logged
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Source {
-    DisplayLink,
+    DisplayLink = 1,
     #[cfg(windows)]
-    Compositor,
-    Redraws,
+    Compositor = 2,
+    Redraws = 3,
 }
 
-impl Source {
-    /// Where the cutoff is, after the refresh (negative: before it)
-    const fn cutoff_offset(self) -> i64 {
-        match self {
-            // A refresh the display had; the redraw comes after it
-            Self::DisplayLink => -2000,
-            #[cfg(windows)]
-            Self::Compositor => -2000,
-            // The estimate is of when redraws start, which vary by a millisecond or two
-            Self::Redraws => -3000,
-        }
-    }
+/// How far after the refresh the cutoff is, in microseconds (negative: before it).
+/// SNOW_FRAME_CUTOFF_US sets it, for measuring.
+fn cutoff_offset(source: Source) -> i64 {
+    static OFFSET: std::sync::OnceLock<Option<i64>> = std::sync::OnceLock::new();
+    let set = *OFFSET.get_or_init(|| {
+        std::env::var("SNOW_FRAME_CUTOFF_US")
+            .ok()
+            .and_then(|s| s.parse().ok())
+    });
+    set.unwrap_or(match source {
+        // A refresh the display had; the redraw comes after it
+        Source::DisplayLink => -2000,
+        #[cfg(windows)]
+        Source::Compositor => -2000,
+        // The estimate is of when redraws start, which vary by a millisecond or two
+        Source::Redraws => -3000,
+    })
 }
 
 /// The time a frame must be due by to be drawn now, or None to draw any frame that came
 pub fn cutoff() -> Option<Instant> {
-    let (refresh, source) = refresh_now(Instant::now())?;
-    let offset = source.cutoff_offset();
+    if std::env::var_os("SNOW_FRAME_CHOICE_OFF").is_some() {
+        return None;
+    }
+    let now = Instant::now();
+    let (refresh, source) = refresh_now(now)?;
+    snow_core::judder_log::log(
+        "vbl",
+        now.saturating_duration_since(refresh).as_micros() as i64
+            - refresh.saturating_duration_since(now).as_micros() as i64,
+        0,
+        source as i64,
+    );
+    let offset = cutoff_offset(source);
     let off = Duration::from_micros(offset.unsigned_abs());
     if offset >= 0 {
         Some(refresh + off)
@@ -58,17 +74,21 @@ pub fn cutoff() -> Option<Instant> {
     }
 }
 
-/// The refresh the redraw going on now belongs to, and where its time came from
+/// The refresh the redraw going on now belongs to, and where its time came from.
+/// SNOW_FRAME_SOURCE=estimate uses the estimate even where a better source is, for testing.
 fn refresh_now(now: Instant) -> Option<(Instant, Source)> {
-    if let Some((refresh, period)) = crate::frame_pacer::last_refresh() {
-        return Some((
-            last_at_or_before(refresh, period, now)?,
-            Source::DisplayLink,
-        ));
-    }
-    #[cfg(windows)]
-    if let Some((refresh, period)) = crate::dwm_timing::refresh_grid() {
-        return Some((last_at_or_before(refresh, period, now)?, Source::Compositor));
+    let forced = std::env::var("SNOW_FRAME_SOURCE").is_ok_and(|s| s == "estimate");
+    if !forced {
+        if let Some((refresh, period)) = crate::frame_pacer::last_refresh() {
+            return Some((
+                last_at_or_before(refresh, period, now)?,
+                Source::DisplayLink,
+            ));
+        }
+        #[cfg(windows)]
+        if let Some((refresh, period)) = crate::dwm_timing::refresh_grid() {
+            return Some((last_at_or_before(refresh, period, now)?, Source::Compositor));
+        }
     }
     ESTIMATE
         .with(|e| e.nearest(now))
@@ -76,7 +96,7 @@ fn refresh_now(now: Instant) -> Option<(Instant, Source)> {
 }
 
 /// The last refresh at or before `now`, of those `period` apart from `refresh`
-fn last_at_or_before(refresh: Instant, period: Duration, now: Instant) -> Option<Instant> {
+pub fn last_at_or_before(refresh: Instant, period: Duration, now: Instant) -> Option<Instant> {
     if period.is_zero() {
         return None;
     }
@@ -220,6 +240,13 @@ impl Estimate {
         let period = self.period.get();
         let grid = self.grid.get()?;
         if self.count.get() < ESTIMATE_WARMUP || self.mean_error.get() > MAX_MEAN_ERROR {
+            // Judder log: why there's no estimate
+            snow_core::judder_log::log(
+                "est",
+                i64::from(self.count.get()),
+                (self.mean_error.get() * 1e6) as i64,
+                (period * 1e6) as i64,
+            );
             return None;
         }
         let since = signed_secs(now, grid);

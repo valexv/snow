@@ -243,13 +243,17 @@ fn main() -> eframe::Result {
             event_loop: &winit::event_loop::ActiveEventLoop,
             window_id: winit::window::WindowId,
         ) {
+            // Judder log: how long eframe holds the main thread for a redraw
+            // (update, paint and buffer swap), in microseconds
+            let start = std::time::Instant::now();
             // Where vsync paces the redraws, they tell when the display refreshes
-            crate::frame_choice::note_redraw(std::time::Instant::now());
+            crate::frame_choice::note_redraw(start);
             self.app.window_event(
                 event_loop,
                 window_id,
                 winit::event::WindowEvent::RedrawRequested,
             );
+            snow_core::judder_log::log("redraw", start.elapsed().as_micros() as i64, 0, 0);
         }
     }
 
@@ -259,6 +263,14 @@ fn main() -> eframe::Result {
             event_loop: &winit::event_loop::ActiveEventLoop,
             cause: winit::event::StartCause,
         ) {
+            // Judder log: why the event loop woke up
+            let why = match cause {
+                winit::event::StartCause::ResumeTimeReached { .. } => 1,
+                winit::event::StartCause::WaitCancelled { .. } => 2,
+                winit::event::StartCause::Poll => 3,
+                winit::event::StartCause::Init => 4,
+            };
+            snow_core::judder_log::log("wake", why, 0, 0);
             self.app.new_events(event_loop, cause);
         }
 
@@ -280,6 +292,10 @@ fn main() -> eframe::Result {
             window_id: winit::window::WindowId,
             event: winit::event::WindowEvent,
         ) {
+            if let winit::event::WindowEvent::CursorMoved { position, .. } = &event {
+                snow_core::judder_log::log("os", position.x as i64, position.y as i64, 0);
+            }
+
             // Send the WindowEvent through the channel
             let _ = self.events.send(event.clone());
 
@@ -324,10 +340,30 @@ fn main() -> eframe::Result {
             device_id: winit::event::DeviceId,
             event: winit::event::DeviceEvent,
         ) {
+            // Judder log: a report of the pointing device, with how far it moved
+            if let winit::event::DeviceEvent::MouseMotion { delta } = &event {
+                snow_core::judder_log::log("raw", delta.0 as i64, delta.1 as i64, 0);
+            }
             self.app.device_event(event_loop, device_id, event);
         }
 
         fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            snow_core::judder_log::log("idle", 0, 0, 0);
+
+            // Judder tests: quit after SNOW_JUDDER_SECONDS
+            static QUIT_AT: std::sync::OnceLock<Option<std::time::Instant>> =
+                std::sync::OnceLock::new();
+            let quit_at = QUIT_AT.get_or_init(|| {
+                let secs = std::env::var("SNOW_JUDDER_SECONDS")
+                    .ok()?
+                    .parse::<f64>()
+                    .ok()?;
+                Some(std::time::Instant::now() + std::time::Duration::from_secs_f64(secs))
+            });
+            if quit_at.is_some_and(|t| std::time::Instant::now() >= t) {
+                event_loop.exit();
+                return;
+            }
             // A redraw held back by the frame pacer, once the display refreshed
             if let Some(window_id) = self.held_redraw
                 && self.pacer.as_mut().is_some_and(|pacer| pacer.try_redraw())
